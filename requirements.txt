@@ -1,0 +1,13 @@
+# Prebuilt CPU wheels for llama-cpp-python, so it installs without a C++ compiler.
+# For an NVIDIA GPU, swap "cpu" for your CUDA version, e.g. .../whl/cu124
+--extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
+
+llama-index-core>=0.14,<0.15
+llama-index-llms-llama-cpp
+llama-index-embeddings-huggingface
+llama-index-readers-file      # PDF / DOCX parsing (pypdf, docx2txt)
+docx2txt
+llama-cpp-python
+huggingface_hub
+gradio>=6,<7
+pyyaml

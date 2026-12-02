@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+
+# Generated vector index and user documents
+storage/
+data/*
+!data/README.md
+
+# Model weights (cached by huggingface_hub, but just in case)
+*.gguf
+
+.ipynb_checkpoints/
+.gradio/
+.DS_Store
