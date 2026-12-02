@@ -28,6 +28,13 @@ class LLMSettings:
 
 
 @dataclass(frozen=True)
+class EmbeddingSettings:
+    model_name: str = "thenlper/gte-large"
+    device: str = "auto"
+    batch_size: int = 32
+
+
+@dataclass(frozen=True)
 class RetrievalSettings:
     chunk_size: int = 256
     chunk_overlap: int = 32
@@ -38,7 +45,7 @@ class RetrievalSettings:
 class Config:
     models: dict[str, ModelSpec]
     default_model: str
-    embedding_model: str
+    embedding: EmbeddingSettings
     data_dir: Path
     storage_dir: Path
     system_prompt: str
@@ -63,7 +70,7 @@ def load_config(path: str | Path | None = None) -> Config:
     return Config(
         models=models,
         default_model=raw.get("default_model", next(iter(models))),
-        embedding_model=raw["embedding"]["model_name"],
+        embedding=EmbeddingSettings(**raw.get("embedding", {})),
         data_dir=base / paths.get("data_dir", "data"),
         storage_dir=base / paths.get("storage_dir", "storage"),
         system_prompt=raw.get("system_prompt", "").strip(),

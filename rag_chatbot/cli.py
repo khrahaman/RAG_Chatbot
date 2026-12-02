@@ -41,16 +41,15 @@ def main() -> None:
     embed_model = load_embedding(config)
 
     if args.command == "ingest":
-        # Indexing only needs embeddings, so skip loading the LLM.
-        from llama_index.core.llms import MockLLM
-
-        pipeline = RAGPipeline(config, MockLLM(), embed_model)
+        # Indexing only needs embeddings, so the LLM is never loaded.
+        pipeline = RAGPipeline(config, embed_model)
         count = pipeline.build_index()
         print(f"Indexed {count} document sections into {config.storage_dir}")
         return
 
-    pipeline = RAGPipeline(config, load_llm(config, args.model), embed_model)
-    pipeline.load_or_build_index()
+    pipeline = RAGPipeline(config, embed_model)
+    pipeline.load_or_build_index()  # index first, so the GPU is free for embedding
+    pipeline.llm = load_llm(config, args.model)
 
     if args.command == "ask":
         _print_answer(pipeline.query(args.question))

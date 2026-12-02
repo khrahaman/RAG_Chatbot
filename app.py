@@ -5,9 +5,11 @@
 
 from __future__ import annotations
 
+import gc
 import logging
 import os
 import threading
+import time
 
 import gradio as gr
 
@@ -20,24 +22,22 @@ logging.basicConfig(level=logging.INFO)
 CONFIG = load_config(os.environ.get("RAG_CONFIG"))
 EMBED_MODEL = load_embedding(CONFIG)
 
-# One model in memory at a time: a 7B model takes ~4-5 GB of RAM/VRAM.
+# The pipeline (embeddings + index) is created once. The LLM is loaded lazily on the first
+# question and swapped when the dropdown changes; only one is kept in memory (2-5 GB each).
+PIPELINE = RAGPipeline(CONFIG, EMBED_MODEL)
+PIPELINE.load_index()
 _lock = threading.Lock()
-_state: dict = {"model_key": None, "pipeline": None}
+_loaded_model: str | None = None
 
 
-def _pipeline(model_key: str) -> RAGPipeline:
-    """Return a pipeline for `model_key`, loading the LLM if it changed."""
+def _ensure_llm(model_key: str) -> None:
+    global _loaded_model
     with _lock:
-        pipeline: RAGPipeline | None = _state["pipeline"]
-        if pipeline is None or _state["model_key"] != model_key:
-            index = pipeline.index if pipeline else None
-            pipeline = RAGPipeline(CONFIG, load_llm(CONFIG, model_key), EMBED_MODEL)
-            if index is not None:
-                pipeline.index = index
-            else:
-                pipeline.load_index()
-            _state.update(model_key=model_key, pipeline=pipeline)
-        return pipeline
+        if _loaded_model != model_key:
+            PIPELINE.llm = None  # release the old model before loading the new one
+            gc.collect()
+            PIPELINE.llm = load_llm(CONFIG, model_key)
+            _loaded_model = model_key
 
 
 def _format_sources(answer: Answer) -> tuple[str, str]:
@@ -55,23 +55,24 @@ def _format_sources(answer: Answer) -> tuple[str, str]:
     return footer, "\n\n---\n\n".join(details)
 
 
-def index_files(files: list[str] | None, model_key: str) -> str:
+def index_files(files: list[str] | None, progress=gr.Progress(track_tqdm=True)) -> str:
     if not files:
         return "⚠️ Upload at least one PDF, DOCX, TXT or MD file first."
-    pipeline = _pipeline(model_key)
-    count = pipeline.build_index(files)
-    return f"✅ Indexed {len(files)} file(s) ({count} sections). Ask away!"
+    start = time.perf_counter()
+    count = PIPELINE.build_index(files)  # embeddings only: no LLM needed
+    elapsed = time.perf_counter() - start
+    return f"✅ Indexed {len(files)} file(s) ({count} sections) in {elapsed:.0f}s. Ask away!"
 
 
 def respond(message: str, history: list[dict], model_key: str):
     message = (message or "").strip()
     if not message:
         return "", history, gr.update()
-    pipeline = _pipeline(model_key)
-    if pipeline.index is None:
+    if PIPELINE.index is None:
         reply, sources_md = "Please upload and index some documents first.", ""
     else:
-        answer = pipeline.query(message)
+        _ensure_llm(model_key)
+        answer = PIPELINE.query(message)
         footer, sources_md = _format_sources(answer)
         reply = answer.text + footer
     history = history + [
@@ -99,7 +100,7 @@ with gr.Blocks(title="RAG Chatbot") as demo:
                 choices=[(spec.label, key) for key, spec in CONFIG.models.items()],
                 value=CONFIG.default_model,
                 label="Language model",
-                info="Downloaded on first use (2–5 GB).",
+                info="Loaded on the first question; downloaded once (2–5 GB).",
             )
             files = gr.File(
                 file_count="multiple",
@@ -119,7 +120,7 @@ with gr.Blocks(title="RAG Chatbot") as demo:
             with gr.Accordion("Retrieved passages", open=False):
                 sources = gr.Markdown("_Ask a question to see which passages the answer used._")
 
-    index_btn.click(index_files, [files, model], status)
+    index_btn.click(index_files, files, status)
     question.submit(respond, [question, chatbot, model], [question, chatbot, sources])
 
 

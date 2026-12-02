@@ -30,6 +30,8 @@ llm:
 
 embedding:
   model_name: thenlper/gte-large   # use BAAI/bge-small-en-v1.5 for faster CPU-only runs
+  device: auto                     # auto = GPU when PyTorch sees one, else CPU; or "cuda" / "cpu"
+  batch_size: 32                   # lower it if the GPU runs out of memory while indexing
 
 retrieval:
   chunk_size: 256

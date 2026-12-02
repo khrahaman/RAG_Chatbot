@@ -10,7 +10,6 @@ from pathlib import Path
 from typing import Iterable
 
 from llama_index.core import (
-    Settings,
     SimpleDirectoryReader,
     StorageContext,
     VectorStoreIndex,
@@ -46,18 +45,16 @@ class RAGPipeline:
     """Holds one LLM, one embedding model and one vector index.
 
     The LLM and embedding model are injectable so the pipeline can be tested
-    with lightweight mocks instead of multi-GB model downloads.
+    with lightweight mocks instead of multi-GB model downloads. The LLM is optional:
+    indexing only needs the embedding model, so it can run before (or without) loading an LLM.
     """
 
-    def __init__(self, config: Config, llm: LLM, embed_model: BaseEmbedding) -> None:
+    def __init__(self, config: Config, embed_model: BaseEmbedding, llm: LLM | None = None) -> None:
         self.config = config
-        self.llm = llm
         self.embed_model = embed_model
+        self.llm = llm
         self.index: VectorStoreIndex | None = None
-
-        Settings.llm = llm
-        Settings.embed_model = embed_model
-        Settings.node_parser = SentenceSplitter(
+        self.splitter = SentenceSplitter(
             chunk_size=config.retrieval.chunk_size,
             chunk_overlap=config.retrieval.chunk_overlap,
         )
@@ -76,7 +73,12 @@ class RAGPipeline:
             )
         documents = reader.load_data()
         logger.info("Indexing %d document sections", len(documents))
-        self.index = VectorStoreIndex.from_documents(documents, show_progress=True)
+        self.index = VectorStoreIndex.from_documents(
+            documents,
+            embed_model=self.embed_model,
+            transformations=[self.splitter],
+            show_progress=True,
+        )
 
         if persist:
             storage = self.config.storage_dir
@@ -92,7 +94,7 @@ class RAGPipeline:
         if not (storage / "docstore.json").exists():
             return False
         context = StorageContext.from_defaults(persist_dir=str(storage))
-        self.index = load_index_from_storage(context)
+        self.index = load_index_from_storage(context, embed_model=self.embed_model)
         logger.info("Loaded index from %s", storage)
         return True
 
@@ -105,8 +107,12 @@ class RAGPipeline:
     def query(self, question: str) -> Answer:
         if self.index is None:
             raise RuntimeError("No index loaded. Call build_index() or load_index() first.")
+        if self.llm is None:
+            raise RuntimeError("No LLM loaded. Set pipeline.llm before querying.")
 
-        engine = self.index.as_query_engine(similarity_top_k=self.config.retrieval.similarity_top_k)
+        engine = self.index.as_query_engine(
+            llm=self.llm, similarity_top_k=self.config.retrieval.similarity_top_k
+        )
         start = time.perf_counter()
         response = engine.query(question)
         elapsed = time.perf_counter() - start

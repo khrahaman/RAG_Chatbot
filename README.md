@@ -70,8 +70,22 @@ python -m rag_chatbot.cli ask "When were the Laws of cricket first written down?
 python -m rag_chatbot.cli --model mistral-7b chat         # interactive session
 ```
 
-**GPU:** install the CUDA build of llama-cpp-python (see the comment in `requirements.txt`). `n_gpu_layers: -1`
-in `config.yaml` then offloads every layer to the GPU.
+### Run locally on an NVIDIA GPU (Windows)
+
+No CUDA toolkit or C++ compiler is needed: both GPU libraries ship as prebuilt wheels. A recent NVIDIA driver is the only requirement.
+
+```powershell
+python -m venv .venv
+.venv\Scripts\python -m pip install torch --index-url https://download.pytorch.org/whl/cu126
+.venv\Scripts\python -m pip install llama-cpp-python --prefer-binary --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cu125
+.venv\Scripts\python -m pip install -r requirements.txt
+.\run_local.ps1
+```
+
+- The embedding model runs on the GPU automatically (`embedding.device: auto`), which is what makes indexing fast.
+- Indexing never loads the LLM. It's loaded on the first question, so both don't compete for VRAM.
+- `run_local.ps1` keeps the downloaded models in `.cache\` inside the project instead of filling up `C:`.
+- On a 4 GB card, see the VRAM notes in [`config.yaml`](config.yaml).
 
 **Colab:** [`notebooks/RAG_Chatbot_Demo.ipynb`](notebooks/RAG_Chatbot_Demo.ipynb) runs the whole pipeline on a free T4 GPU.
 

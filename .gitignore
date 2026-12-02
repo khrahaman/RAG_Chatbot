@@ -15,3 +15,6 @@ data/*
 .ipynb_checkpoints/
 .gradio/
 .DS_Store
+
+# Local model cache (see run_local.ps1)
+.cache/

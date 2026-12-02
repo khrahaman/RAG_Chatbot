@@ -37,8 +37,22 @@ def load_llm(config: Config, model_key: str | None = None) -> LLM:
     )
 
 
+def resolve_device(device: str) -> str:
+    """'auto' -> 'cuda' when PyTorch can see a GPU, otherwise 'cpu'."""
+    if device != "auto":
+        return device
+    import torch
+
+    return "cuda" if torch.cuda.is_available() else "cpu"
+
+
 def load_embedding(config: Config) -> BaseEmbedding:
     from llama_index.embeddings.huggingface import HuggingFaceEmbedding
 
-    logger.info("Loading embedding model %s", config.embedding_model)
-    return HuggingFaceEmbedding(model_name=config.embedding_model)
+    device = resolve_device(config.embedding.device)
+    logger.info("Loading embedding model %s on %s", config.embedding.model_name, device)
+    return HuggingFaceEmbedding(
+        model_name=config.embedding.model_name,
+        device=device,
+        embed_batch_size=config.embedding.batch_size,
+    )
